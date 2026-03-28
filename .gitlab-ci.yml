@@ -1,0 +1,155 @@
+workflow:
+  rules:
+  - if: $ENVIRONMENT == "dev"
+    variables:
+      DB_HOST: "db-dev"
+      APP_HOST: "app-dev"
+      APP_URL: "https://dev.example.com"
+
+  - if: $ENVIRONMENT == "test"
+    variables:
+      DB_HOST: "db-test"
+      APP_HOST: "app-test"
+      APP_HOST_SECONDARY: "app-test-b"
+      APP_URL: "https://test.example.com"
+
+  - if: $ENVIRONMENT == "prod"
+    variables:
+      DB_HOST: "db-prod"
+      APP_HOST: "app-prod"
+      APP_HOST_SECONDARY: "app-prod-b"
+      APP_URL: "https://prod.example.com"
+
+# =========================
+# SECRETS (GENERIC VAULT)
+# =========================
+.vault_secrets:
+  secrets:
+    APP_URL:
+      vault: $VAULT_PATH/app_url@$VAULT_ENGINE
+      file: false
+    DB_HOST:
+      vault: $VAULT_PATH/db_host@$VAULT_ENGINE
+      file: false
+    APP_HOST:
+      vault: $VAULT_PATH/app_host@$VAULT_ENGINE
+      file: false
+    APP_HOST_SECONDARY:
+      vault: $VAULT_PATH/app_host_secondary@$VAULT_ENGINE
+      file: false
+
+# =========================
+# STAGES (запазени като твоя логика)
+# =========================
+stages:
+- validation
+- precheck
+- deploy_full
+- deploy_incremental
+- deploy_single
+- testing
+- post
+
+# =========================
+# GLOBAL
+# =========================
+before_script:
+- echo "Initializing pipeline"
+- if [ "$ENVIRONMENT" == "prod" ] && [ -z "$CHANGE_ID" ]; then echo "Missing change ID"; exit 1; fi
+
+# =========================
+# VALIDATION
+# =========================
+validate:
+  stage: validation
+  script:
+  - echo "Validating input parameters"
+  tags:
+  - shell
+
+# =========================
+# PRECHECK (запазена логика)
+# =========================
+precheck:
+  stage: precheck
+  extends: .vault_secrets
+  script:
+  - echo "Running precheck"
+  - python scripts/pre_deployment_validation.py \ --host $APP_HOST \ --env $ENVIRONMENT \ --db $DB_HOST
+  tags:
+  - shell
+
+# =========================
+# FULL DEPLOY (разделен както при теб)
+# =========================
+deploy_full_config:
+  stage: deploy_full
+  extends: .vault_secrets
+  script:
+  - python scripts/config_deployment.py \ --env $ENVIRONMENT \ --url $APP_URL
+  rules:
+  - if: $DEPLOYMENT_MODE == "full"
+
+deploy_full_data:
+  stage: deploy_full
+  extends: .vault_secrets
+  script:
+  - python scripts/data_deployment.py \ --env $ENVIRONMENT
+  rules:
+  - if: $DEPLOYMENT_MODE == "full"
+
+deploy_full_database:
+  stage: deploy_full
+  extends: .vault_secrets
+  script:
+  - python scripts/database_deployment.py \ --db $DB_HOST \ --env $ENVIRONMENT
+  rules:
+  - if: $DEPLOYMENT_MODE == "full"
+
+deploy_full_ui:
+  stage: deploy_full
+  extends: .vault_secrets
+  script:
+  - python scripts/ui_deployment.py \ --host $APP_HOST \ --host-secondary $APP_HOST_SECONDARY \ --env $ENVIRONMENT
+  rules:
+  - if: $DEPLOYMENT_MODE == "full"
+
+# =========================
+# INCREMENTAL
+# =========================
+deploy_incremental:
+  stage: deploy_incremental
+  extends: .vault_secrets
+  script:
+  - python scripts/incremental_release.py \ --from $COMMIT_FROM \ --to $COMMIT_TO \ --env $ENVIRONMENT
+  rules:
+  - if: $DEPLOYMENT_MODE == "incremental"
+
+# =========================
+# SINGLE DEPLOY
+# =========================
+deploy_single:
+  stage: deploy_single
+  extends: .vault_secrets
+  script:
+  - python scripts/component_deployment.py \ --component $COMPONENT \ --env $ENVIRONMENT
+  rules:
+  - if: $DEPLOYMENT_MODE == "single"
+
+# =========================
+# TESTING
+# =========================
+integration_tests:
+  stage: testing
+  script:
+  - python tests/integration_test_runner.py
+  allow_failure: true
+
+# =========================
+# POST
+# =========================
+notify:
+  stage: post
+  script:
+  - python scripts/deployment_notification.py \ --env $ENVIRONMENT \ --status $CI_JOB_STATUS
+  when: always
