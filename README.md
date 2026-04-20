@@ -21,36 +21,21 @@ The pipeline is designed to support:
 ## Architecture
 
 The pipeline follows a structured execution flow:
-                ┌───────────────┐
-                │   VALIDATION  │
-                └──────┬────────┘
-                       │
-                ┌──────▼────────┐
-                │   PRECHECK    │
-                └──────┬────────┘
-                       │
-        ┌──────────────┼──────────────┐
-        │              │              │
-        ▼              ▼              ▼
- ┌────────────┐ ┌────────────┐ ┌────────────┐
- │ FULL DEPLOY│ │INCREMENTAL │ │   SINGLE   │
- │            │ │   DEPLOY   │ │   DEPLOY   │
- └──────┬─────┘ └──────┬─────┘ └──────┬─────┘
-        │              │              │
-        ▼              ▼              ▼
- ┌────────────┐ ┌────────────┐ ┌────────────┐
- │ CONFIG     │ │ COMMIT DIFF│ │ COMPONENT  │
- │ DATA       │ │ PROCESSING │ │ DEPLOYMENT │
- │ DB         │ │            │ │            │
- │ UI         │ │            │ │            │
- └──────┬─────┘ └──────┬─────┘ └──────┬─────┘
-        │              │              │
-        └──────┬───────┴───────┬──────┘
-               ▼               ▼
-         ┌──────────────┐
-         │   TESTING    │
-         └──────┬───────┘
-                ▼
-         ┌──────────────┐
-         │   NOTIFY     │
-         └──────────────┘
+
+```mermaid
+graph TD
+    Validation[VALIDATION] --> Precheck[PRECHECK]
+    Precheck --> FullDeploy[FULL DEPLOY]
+    Precheck --> IncrementalDeploy[INCREMENTAL DEPLOY]
+    Precheck --> SingleDeploy[SINGLE DEPLOY]
+
+    FullDeploy --> Config[CONFIG DATA DB UI]
+    IncrementalDeploy --> CommitDiff[COMMIT DIFF PROCESSING]
+    SingleDeploy --> Component[COMPONENT DEPLOYMENT]
+
+    Config --> Testing[TESTING]
+    CommitDiff --> Testing
+    Component --> Testing
+
+    Testing --> Notify[NOTIFY]
+```
